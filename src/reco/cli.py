@@ -31,8 +31,8 @@ def positive_int(text):
     return value
 
 
-def find(data, query):
-    """Most-rated movie whose title contains the query.
+def search(data, query):
+    """Movies whose title contains the query, most-rated first.
 
     MovieLens writes "Matrix, The (1999)", so "The Matrix (1999)" is searched too.
     """
@@ -40,24 +40,30 @@ def find(data, query):
     natural = titles.str.replace(r"^(.*?), (The|An|A)(?= \(|$)", r"\2 \1", regex=True)
     found = [t.str.contains(query, case=False, regex=False) for t in (titles, natural)]
     matches = data.movies.index[found[0] | found[1]]
+    counts = data.ratings["item"].value_counts().reindex(matches, fill_value=0)
+    return counts.sort_values(ascending=False, kind="stable").index
+
+
+def find(data, query):
+    matches = search(data, query)
     if matches.empty:
         sys.exit(f"No movie title contains {query!r}")
-    counts = data.ratings["item"].value_counts()
-    return counts.reindex(matches, fill_value=0).idxmax()
+    return matches[0]
 
 
-def suggest(data, name, items, n, similar=False):
+def suggest(data, name, items, n, similar=False, trained=None):
     """Best n movies for the given ones, and the name of the model that chose them.
 
     Collaborative models know nothing about movies nobody liked and score
-    everything zero, so the content model answers instead.
+    everything zero, so the content model answers instead. Pass `trained`, a dict
+    of fitted models by name, to skip training.
     """
     history = sparse.csr_matrix(
         (np.ones(len(items), dtype=np.float32), ([0] * len(items), items)),
         shape=(1, data.n_items),
     )
     for name in dict.fromkeys((name, "content")):
-        model = build(name, data)
+        model = trained[name] if trained else build(name, data)
         scores = model.similar(items[0])[None, :] if similar else model.score(history)
         if scores.any():
             break
@@ -86,6 +92,8 @@ def main():
     recommend = commands.add_parser("recommend", help="recommend from movies you like")
     recommend.add_argument("titles", nargs="+")
     recommend.add_argument("--model", choices=MODELS, default="als")
+    serving = commands.add_parser("serve", help="open the web demo on this computer")
+    serving.add_argument("--port", type=int, default=8000)
     for sub in (similar, recommend):
         sub.add_argument("-n", type=positive_int, default=10)
     args = parser.parse_args()
@@ -100,6 +108,10 @@ def main():
         print(gaps.to_string(float_format="{:+.4f}".format))
     elif args.command == "tune":
         print(tune(data, args.model).to_string(index=False, float_format="{:.4f}".format))
+    elif args.command == "serve":
+        from .web import serve  # web imports this module
+
+        serve(data, args.port)
     else:
         titles = [args.title] if args.command == "similar" else args.titles
         items = sorted({find(data, t) for t in titles})

@@ -31,10 +31,14 @@ Needs [uv](https://docs.astral.sh/uv/). The dataset downloads on first run.
 ```
 uv run reco recommend Interstellar Inception "Matrix, The"
 uv run reco similar "Toy Story" --model content
+uv run reco serve           # web demo at http://localhost:8000
 uv run reco evaluate
 uv run reco tune als        # or: itemknn, hybrid (takes a few minutes)
 uv run pytest
 ```
+
+In the web demo you pick movies you like and switch between the five models. Each suggestion shows which other
+models also chose it. It runs only on your computer.
 
 ## How the evaluation works
 
@@ -58,3 +62,4 @@ uv run pytest
 - `src/reco/models.py`: the five models, sharing `fit` and `score`
 - `src/reco/evaluate.py`: metrics, comparison, tuning
 - `src/reco/cli.py`: commands
+- `src/reco/web.py`, `src/reco/index.html`: web demo

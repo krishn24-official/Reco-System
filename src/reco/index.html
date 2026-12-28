@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reco: movie recommendations, five ways</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f3f6f7, #10181c);
+  --panel: light-dark(#ffffff, #18232a);
+  --ink: light-dark(#14242c, #e6eef1);
+  --soft: light-dark(#51656f, #9db0b9);
+  --line: light-dark(#d3dde1, #2c3b44);
+  --accent: light-dark(#0b6477, #6cc7da);
+  --on-accent: light-dark(#ffffff, #0c1a1f);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Segoe UI", system-ui, sans-serif; }
+main { max-width: 1040px; margin: 0 auto; padding: 40px 20px 64px; }
+h1 { font-size: 30px; line-height: 1.2; margin: 0 0 6px; letter-spacing: -.01em; }
+h2 { font-size: 18px; margin: 0 0 12px; }
+p { margin: 0; }
+.soft { color: var(--soft); }
+.layout { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 40px; margin-top: 32px; align-items: start; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.search { position: relative; }
+.search input { width: 100%; padding: 10px 12px; border: 1px solid var(--soft); border-radius: 6px; background: var(--panel); }
+#options { position: absolute; z-index: 1; inset: calc(100% + 4px) 0 auto; margin: 0; padding: 4px; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 8px 24px #0003; }
+#options li { padding: 8px; border-radius: 4px; cursor: pointer; }
+#options li[aria-selected=true] { background: var(--accent); color: var(--on-accent); }
+#options .none { cursor: default; color: var(--soft); }
+
+#picks { list-style: none; margin: 16px 0; padding: 0; }
+#picks li { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); padding: 4px 0; }
+#picks button { border: 0; background: none; color: var(--soft); min-width: 40px; min-height: 40px; font-size: 20px; }
+#picks button:hover { color: var(--ink); }
+.link { border: 0; background: none; padding: 8px 0; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+
+.models { display: flex; flex-wrap: wrap; gap: 8px; border: 0; margin: 0 0 12px; padding: 0; }
+.models legend { padding: 0; margin-bottom: 12px; font-size: 18px; font-weight: 600; }
+.models label { position: relative; padding: 7px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); cursor: pointer; }
+.models input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.models label:has(:checked) { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.models label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+#results { list-style: none; margin: 20px 0 0; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+#results li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 16px; align-items: baseline; }
+#results li + li { border-top: 1px solid var(--line); }
+.rank { color: var(--soft); text-align: right; font-variant-numeric: tabular-nums; }
+.title { font-weight: 600; overflow-wrap: anywhere; }
+.genres, .agree { font-size: 14px; color: var(--soft); }
+.agree { text-align: right; }
+.message { margin-top: 20px; padding: 24px; border: 1px dashed var(--line); border-radius: 8px; color: var(--soft); }
+@media (max-width: 760px) {
+  main { padding-top: 24px; }
+  .layout { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  #results li { grid-template-columns: 28px minmax(0, 1fr); }
+  .agree { grid-column: 2; text-align: left; }
+}
+</style>
+</head>
+<body>
+<main>
+  <h1>Movie recommendations, five ways</h1>
+  <p class="soft">Pick movies you like, then compare what each model suggests.</p>
+  <div class="layout">
+    <section aria-labelledby="picks-heading">
+      <h2 id="picks-heading">Movies you like</h2>
+      <div class="search">
+        <input id="q" type="text" placeholder="Search by title" autocomplete="off" aria-label="Search by title"
+          role="combobox" aria-expanded="false" aria-controls="options" aria-autocomplete="list">
+        <ul id="options" role="listbox" aria-label="Matching movies" hidden></ul>
+      </div>
+      <ul id="picks"></ul>
+      <button class="link" id="example">Try an example</button>
+      <button class="link" id="clear" hidden>Clear all</button>
+    </section>
+    <section>
+      <fieldset class="models" id="models"><legend>Model</legend></fieldset>
+      <p class="soft" id="about"></p>
+      <p class="message" id="message" role="status"></p>
+      <ol id="results"></ol>
+    </section>
+  </div>
+</main>
+<script>
+const MODELS = {
+  als: ["ALS", "Learns a taste profile from what people liked together. The most accurate in testing."],
+  hybrid: ["Hybrid", "ALS with a 20% share of content matching. About as accurate as ALS."],
+  itemknn: ["Item-item", "People who liked your picks also liked these."],
+  content: ["Content", "Matches genres, decade and tags only. Reaches obscure movies, but is far less accurate."],
+  popularity: ["Popularity", "The most-liked movies, whatever you pick. The baseline to beat."],
+};
+const EXAMPLE = ["Matrix, The (1999)", "Inception (2010)", "Interstellar (2014)"];
+const MAX_PICKS = 20;
+const $ = id => document.getElementById(id);
+const el = (tag, className, text) => Object.assign(document.createElement(tag), { className, textContent: text });
+
+let ids = [], model = "als", answer = null, error = "", request = 0;
+let options = [], active = -1, searchRequest = 0, timer;
+
+async function api(path) {
+  let response;
+  try { response = await fetch(path); }
+  catch { throw new Error("Can't reach the server. Check that reco serve is still running, then reload."); }
+  const body = await response.json();
+  if (!response.ok) throw new Error(`The server refused the request: ${body.error}.`);
+  return body;
+}
+
+// The address holds the state, so reloading or sharing a link keeps the picks.
+function readAddress() {
+  const [list, name] = location.hash.slice(1).split("/");
+  ids = [...new Set((list || "").split(",").filter(Boolean).map(Number))];
+  model = Object.hasOwn(MODELS, name) ? name : "als";
+}
+function writeAddress() {
+  history.replaceState(null, "", `#${ids.join(",")}/${model}`);
+}
+
+async function refresh() {
+  const mine = ++request;
+  error = "";
+  if (!ids.length) { answer = null; return render(); }
+  try {
+    const body = await api(`/api/recommend?items=${ids.join(",")}`);
+    if (mine !== request) return;  // a newer pick has replaced this one
+    answer = body;
+  } catch (problem) {
+    if (mine !== request) return;
+    answer = null;
+    error = problem.message;
+  }
+  render();
+}
+
+function render() {
+  for (const input of $("models").querySelectorAll("input")) input.checked = input.value === model;
+  $("about").textContent = MODELS[model][1];
+  const picks = answer ? answer.picks : [];
+  $("picks").replaceChildren(...picks.map(movie => {
+    const row = el("li", "", "");
+    const remove = el("button", "", "×");
+    remove.setAttribute("aria-label", `Remove ${movie.title}`);
+    remove.onclick = () => { setPicks(ids.filter(id => id !== movie.id)); $("q").focus(); };
+    row.append(el("span", "", movie.title), remove);
+    return row;
+  }));
+  $("example").hidden = ids.length > 0;
+  $("clear").hidden = !ids.length;
+
+  const result = answer?.results[model];
+  let message = error;
+  if (!error && !ids.length) message = "Add a movie to see recommendations.";
+  else if (result && !result.movies.length) message = "Nothing similar found. Try adding another movie.";
+  else if (result && result.used !== model)
+    message = `Too few people liked your picks for ${MODELS[model][0]} to work, so these come from the ${MODELS[result.used][0]} model.`;
+  $("message").textContent = message;
+  $("message").hidden = !message;
+
+  const movies = result ? result.movies : [];
+  $("results").hidden = !movies.length;
+  $("results").replaceChildren(...movies.map((movie, index) => {
+    const others = Object.keys(MODELS).filter(name => name !== model
+      && answer.results[name].used === name
+      && answer.results[name].movies.some(other => other.id === movie.id));
+    const text = el("div", "", "");
+    text.append(el("div", "title", movie.title), el("div", "genres", movie.genres.join(", ")));
+    const row = el("li", "", "");
+    row.append(el("span", "rank", index + 1), text,
+      el("span", "agree", others.length ? `Also in ${others.map(name => MODELS[name][0]).join(", ")}` : "Only here"));
+    return row;
+  }));
+}
+
+function setPicks(next) { ids = next; writeAddress(); refresh(); }
+
+function showOptions(movies, emptyText) {
+  options = movies;
+  active = movies.length ? 0 : -1;
+  $("options").replaceChildren(...movies.map((movie, index) => {
+    const row = el("li", "", movie.title);
+    row.id = `option-${index}`;
+    row.setAttribute("role", "option");
+    row.onmousedown = event => { event.preventDefault(); choose(index); };
+    row.onmousemove = () => { active = index; mark(); };
+    return row;
+  }));
+  if (emptyText) $("options").append(el("li", "none", emptyText));
+  const open = movies.length > 0 || Boolean(emptyText);
+  $("options").hidden = !open;
+  $("q").setAttribute("aria-expanded", open);
+  mark();
+}
+function mark() {
+  options.forEach((_, index) => $(`option-${index}`).setAttribute("aria-selected", index === active));
+  if (active >= 0) $("q").setAttribute("aria-activedescendant", `option-${active}`);
+  else $("q").removeAttribute("aria-activedescendant");
+}
+function closeOptions() { clearTimeout(timer); searchRequest++; showOptions([]); }
+function choose(index) {
+  const id = options[index].id;
+  $("q").value = "";
+  closeOptions();
+  if (ids.includes(id)) return;
+  if (ids.length >= MAX_PICKS) return showOptions([], `You can pick up to ${MAX_PICKS} movies`);
+  setPicks([...ids, id]);
+}
+
+$("q").oninput = () => {
+  clearTimeout(timer);
+  const mine = ++searchRequest, text = $("q").value.trim();
+  if (!text) return showOptions([]);
+  timer = setTimeout(async () => {
+    let found = [], note = "";
+    try { found = await api(`/api/search?q=${encodeURIComponent(text)}`); if (!found.length) note = "No matching titles"; }
+    catch (problem) { note = problem.message; }
+    if (mine === searchRequest) showOptions(found, note);
+  }, 150);
+};
+$("q").onkeydown = event => {
+  if (event.key === "Escape") closeOptions();
+  if (!options.length) return;
+  if (event.key === "Enter") { event.preventDefault(); choose(active); }
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  if (step) { event.preventDefault(); active = (active + step + options.length) % options.length; mark(); }
+};
+$("q").onblur = closeOptions;
+$("clear").onclick = () => { setPicks([]); $("q").focus(); };
+$("example").onclick = async () => {
+  try {
+    const found = await Promise.all(EXAMPLE.map(title => api(`/api/search?q=${encodeURIComponent(title)}`)));
+    setPicks(found.filter(list => list.length).map(list => list[0].id));
+  } catch (problem) { error = problem.message; render(); }
+};
+for (const [name, [label]] of Object.entries(MODELS)) {
+  const input = Object.assign(document.createElement("input"), { type: "radio", name: "model", value: name });
+  input.onchange = () => { model = name; writeAddress(); render(); };
+  const wrap = el("label", "", label);
+  wrap.prepend(input);
+  $("models").append(wrap);
+}
+window.onhashchange = () => { readAddress(); refresh(); };
+readAddress();
+refresh();
+</script>
+</body>
+</html>
