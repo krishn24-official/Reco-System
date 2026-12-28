@@ -1,0 +1,23 @@
+[project]
+name = "reco-system"
+version = "0.1.0"
+description = "Movie recommender: popularity, content-based and collaborative models compared offline"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["numpy", "pandas", "scipy", "scikit-learn", "certifi"]
+
+[project.scripts]
+reco = "reco.cli:main"
+
+[dependency-groups]
+dev = ["pytest"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/reco"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

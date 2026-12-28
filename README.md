@@ -1,0 +1,51 @@
+# reco-system
+
+A movie recommender that compares four approaches on the same held-out data
+([MovieLens latest-small](https://grouplens.org/datasets/movielens/latest/): 610 users, 9,742 movies, 100,836 ratings).
+
+## Results
+
+| Model | Recall@10 | NDCG@10 | Coverage |
+|---|---|---|---|
+| Popularity (baseline) | 0.077 | 0.078 | 0.9% |
+| Content-based (TF-IDF on genres, decade, tags) | 0.014 | 0.013 | 16.4% |
+| Item-item collaborative filtering | 0.127 | 0.114 | 5.7% |
+| ALS matrix factorization | **0.129** | **0.116** | 5.5% |
+
+- **Recall@10**: how many of the movies a user later liked appear in the top 10, divided by the most that could fit.
+- **NDCG@10**: the same idea, with more credit for hits near the top.
+- **Coverage**: the share of the catalogue recommended to at least one user.
+
+ALS and item-item CF are too close to call on 591 test users.
+
+## Usage
+
+Needs [uv](https://docs.astral.sh/uv/). The dataset downloads on first run.
+
+```
+uv run reco recommend Interstellar Inception "Matrix, The"
+uv run reco similar "Toy Story" --model content
+uv run reco evaluate
+uv run reco tune als        # or: itemknn (takes a few minutes)
+uv run pytest
+```
+
+## How the evaluation works
+
+- A rating of 4 or more counts as a like.
+- Each user's latest 20% of ratings are the test set. Models learn from the rest.
+- Settings were tuned on a validation split cut from the training data, not on the test set.
+- Movies already rated in training are never recommended.
+
+## Limitations
+
+- The split is per user, not at one global date, so models can learn from other users' later activity.
+- Offline scores only credit movies the user happened to rate, so good unseen suggestions count as misses.
+- The content model has no plot descriptions, only genres, decade and sparse tags.
+
+## Code
+
+- `src/reco/data.py`: download, time split, matrices
+- `src/reco/models.py`: the four models, sharing `fit` and `score`
+- `src/reco/evaluate.py`: metrics, comparison, tuning
+- `src/reco/cli.py`: commands

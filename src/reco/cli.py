@@ -1,0 +1,104 @@
+import argparse
+import sys
+
+import numpy as np
+from scipy import sparse
+
+from .data import liked, load, movie_text, to_matrix
+from .evaluate import GRIDS, compare, tune
+from .models import ALS, ContentBased, ItemKNN, Popularity, top_n
+
+MODELS = ("popularity", "content", "itemknn", "als")
+
+
+def build(name, data):
+    """Train on all ratings, for actual use rather than evaluation."""
+    likes = to_matrix(liked(data.ratings), (data.n_users, data.n_items))
+    model = {
+        "popularity": Popularity,
+        "content": lambda: ContentBased(movie_text(data)),
+        "itemknn": ItemKNN,
+        "als": ALS,
+    }[name]()
+    return model.fit(likes)
+
+
+def positive_int(text):
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return value
+
+
+def find(data, query):
+    """Most-rated movie whose title contains the query.
+
+    MovieLens writes "Matrix, The (1999)", so "The Matrix (1999)" is searched too.
+    """
+    titles = data.movies["title"]
+    natural = titles.str.replace(r"^(.*?), (The|An|A)(?= \(|$)", r"\2 \1", regex=True)
+    found = [t.str.contains(query, case=False, regex=False) for t in (titles, natural)]
+    matches = data.movies.index[found[0] | found[1]]
+    if matches.empty:
+        sys.exit(f"No movie title contains {query!r}")
+    counts = data.ratings["item"].value_counts()
+    return counts.reindex(matches, fill_value=0).idxmax()
+
+
+def suggest(data, name, items, n, similar=False):
+    """Best n movies for the given ones, and the name of the model that chose them.
+
+    Collaborative models know nothing about movies nobody liked and score
+    everything zero, so the content model answers instead.
+    """
+    history = sparse.csr_matrix(
+        (np.ones(len(items), dtype=np.float32), ([0] * len(items), items)),
+        shape=(1, data.n_items),
+    )
+    for name in dict.fromkeys((name, "content")):
+        model = build(name, data)
+        scores = model.similar(items[0])[None, :] if similar else model.score(history)
+        if scores.any():
+            break
+    ranked = top_n(scores, history, n)[0]
+    # A zero score means "no evidence", not a weak match.
+    return ranked[scores[0, ranked] != 0], name
+
+
+def show(data, items):
+    for rank, item in enumerate(items, 1):
+        movie = data.movies.loc[item]
+        print(f"{rank:>3}. {movie['title']}  [{movie['genres']}]")
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="reco")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("evaluate", help="compare all models on held-out ratings")
+    tuning = commands.add_parser("tune", help="search settings on a validation split")
+    tuning.add_argument("model", choices=GRIDS)
+    similar = commands.add_parser("similar", help="movies like this one")
+    similar.add_argument("title")
+    similar.add_argument("--model", choices=MODELS[1:], default="itemknn")
+    recommend = commands.add_parser("recommend", help="recommend from movies you like")
+    recommend.add_argument("titles", nargs="+")
+    recommend.add_argument("--model", choices=MODELS, default="als")
+    for sub in (similar, recommend):
+        sub.add_argument("-n", type=positive_int, default=10)
+    args = parser.parse_args()
+
+    # Titles contain accents that a Windows console code page may not support.
+    sys.stdout.reconfigure(encoding="utf-8")
+    data = load()
+    if args.command == "evaluate":
+        print(compare(data).to_string(float_format="{:.4f}".format))
+    elif args.command == "tune":
+        print(tune(data, args.model).to_string(index=False, float_format="{:.4f}".format))
+    else:
+        titles = [args.title] if args.command == "similar" else args.titles
+        items = sorted({find(data, t) for t in titles})
+        print("Based on: " + ", ".join(data.movies.loc[items, "title"]))
+        ranked, used = suggest(data, args.model, items, args.n, args.command == "similar")
+        if used != args.model:
+            print(f"Too few likes for the {args.model} model, using {used} instead")
+        show(data, ranked)
