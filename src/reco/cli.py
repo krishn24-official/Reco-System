@@ -6,9 +6,9 @@ from scipy import sparse
 
 from .data import liked, load, movie_text, to_matrix
 from .evaluate import GRIDS, compare, tune
-from .models import ALS, ContentBased, ItemKNN, Popularity, top_n
+from .models import ALS, ContentBased, Hybrid, ItemKNN, Popularity, top_n
 
-MODELS = ("popularity", "content", "itemknn", "als")
+MODELS = ("popularity", "content", "itemknn", "als", "hybrid")
 
 
 def build(name, data):
@@ -19,6 +19,7 @@ def build(name, data):
         "content": lambda: ContentBased(movie_text(data)),
         "itemknn": ItemKNN,
         "als": ALS,
+        "hybrid": lambda: Hybrid(movie_text(data)),
     }[name]()
     return model.fit(likes)
 
@@ -61,8 +62,10 @@ def suggest(data, name, items, n, similar=False):
         if scores.any():
             break
     ranked = top_n(scores, history, n)[0]
-    # A zero score means "no evidence", not a weak match.
-    return ranked[scores[0, ranked] != 0], name
+    # A zero score means "no evidence", not a weak match. The given movies
+    # themselves reappear at the end when n exceeds what is left to suggest.
+    keep = (scores[0, ranked] != 0) & ~np.isin(ranked, items)
+    return ranked[keep], name
 
 
 def show(data, items):

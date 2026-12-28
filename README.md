@@ -1,6 +1,6 @@
 # reco-system
 
-A movie recommender that compares four approaches on the same held-out data
+A movie recommender that compares five approaches on the same held-out data
 ([MovieLens latest-small](https://grouplens.org/datasets/movielens/latest/): 610 users, 9,742 movies, 100,836 ratings).
 
 ## Results
@@ -11,6 +11,7 @@ A movie recommender that compares four approaches on the same held-out data
 | Content-based (TF-IDF on genres, decade, tags) | 0.014 | 0.013 | 16.4% |
 | Item-item collaborative filtering | 0.127 | 0.116 | 5.6% |
 | ALS matrix factorization | **0.136** | **0.123** | 5.5% |
+| Hybrid (80% ALS, 20% content) | 0.134 | 0.120 | 5.8% |
 
 - **Recall@10**: how many of the movies a user later liked appear in the top 10, divided by the most that could fit.
 - **NDCG@10**: the same idea, with more credit for hits near the top.
@@ -18,6 +19,10 @@ A movie recommender that compares four approaches on the same held-out data
 
 ALS clearly beats popularity and content-based. Its lead over item-item CF is too close to call:
 +0.007 NDCG@10, with a 95% interval of -0.001 to +0.015 across 591 test users.
+
+The hybrid does not improve accuracy: it trails ALS by 0.0025 NDCG@10 (interval -0.0006 to +0.0056), for slightly
+more coverage. Tuning also found no content weight that beats plain ALS, so ALS stays the default. The hybrid's use
+is with movies nobody liked, which ALS cannot place at all.
 
 ## Usage
 
@@ -27,7 +32,7 @@ Needs [uv](https://docs.astral.sh/uv/). The dataset downloads on first run.
 uv run reco recommend Interstellar Inception "Matrix, The"
 uv run reco similar "Toy Story" --model content
 uv run reco evaluate
-uv run reco tune als        # or: itemknn (takes a few minutes)
+uv run reco tune als        # or: itemknn, hybrid (takes a few minutes)
 uv run pytest
 ```
 
@@ -50,6 +55,6 @@ uv run pytest
 ## Code
 
 - `src/reco/data.py`: download, time split, matrices
-- `src/reco/models.py`: the four models, sharing `fit` and `score`
+- `src/reco/models.py`: the five models, sharing `fit` and `score`
 - `src/reco/evaluate.py`: metrics, comparison, tuning
 - `src/reco/cli.py`: commands

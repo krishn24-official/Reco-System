@@ -5,7 +5,7 @@ from scipy import sparse
 
 from reco.data import Dataset, movie_text, split_by_time
 from reco.evaluate import bootstrap_interval, ranking_metrics
-from reco.models import ALS, ContentBased, ItemKNN, top_n
+from reco.models import ALS, ContentBased, Hybrid, ItemKNN, top_n
 
 # Users 0-4 like movies 0-2; users 5-9 like movies 3-5.
 LIKES = sparse.csr_matrix(np.kron(np.eye(2), np.ones((5, 3))).astype(np.float32))
@@ -72,6 +72,18 @@ def test_content_model_prefers_matching_genre():
     model = ContentBased(["scifi space", "romance", "scifi robots"]).fit(None)
     history = sparse.csr_matrix([[1.0, 0.0, 0.0]])
     assert top_n(model.score(history), history, 1)[0, 0] == 2
+
+
+def test_hybrid_uses_content_only_as_far_as_its_weight():
+    texts = ["war", "war", "romance", "war", "romance", "romance"]
+    visitor = sparse.csr_matrix(np.array([[1, 0, 0, 0, 0, 0]], dtype=np.float32))
+    pure_als = Hybrid(texts, weight=0).fit(LIKES).score(visitor)[0]
+    pure_content = Hybrid(texts, weight=1).fit(LIKES).score(visitor)[0]
+    blend = Hybrid(texts, weight=0.5).fit(LIKES).score(visitor)[0]
+    als = ALS().fit(LIKES).score(visitor)[0]
+    assert pure_als == pytest.approx(als / als.std())
+    assert pure_content[1] == pure_content[3] > pure_content[2] == 0
+    assert blend == pytest.approx((pure_als + pure_content) / 2)
 
 
 def test_itemknn_handles_movies_nobody_liked():

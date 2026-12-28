@@ -61,6 +61,13 @@ def test_liked_movie_keeps_the_requested_model(data, name):
     assert ranked.tolist() == [1]
 
 
+@pytest.mark.parametrize("similar", [True, False])
+def test_hybrid_handles_a_movie_nobody_liked_without_falling_back(data, similar):
+    ranked, used = suggest(data, "hybrid", [3], 5, similar)
+    assert used == "hybrid"
+    assert ranked.tolist() == [2]  # and nothing unrelated pads the list
+
+
 def test_movies_without_evidence_are_not_listed(data):
     ranked, _ = suggest(data, "itemknn", [0], 5)
     assert ranked.tolist() == [1]

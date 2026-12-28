@@ -1,12 +1,13 @@
 """Offline evaluation: hide each user's latest ratings and try to predict them."""
 
 import itertools
+from functools import partial
 
 import numpy as np
 import pandas as pd
 
 from .data import Dataset, liked, movie_text, split_by_time, to_matrix
-from .models import ALS, ContentBased, ItemKNN, Popularity, top_n
+from .models import ALS, ContentBased, Hybrid, ItemKNN, Popularity, top_n
 
 
 def ranking_metrics(ranked, relevant, k):
@@ -71,11 +72,13 @@ def compare(data: Dataset, k=10) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     train, test = split_by_time(data.ratings)
     experiment = Experiment(data, train, test)
+    texts = movie_text(data, held_out=test)
     models = {
         "Popularity": Popularity(),
-        "Content-based": ContentBased(movie_text(data, held_out=test)),
+        "Content-based": ContentBased(texts),
         "Item-item CF": ItemKNN(),
         "ALS": ALS(),
+        "Hybrid": Hybrid(texts),
     }
     results = {name: experiment.per_user(model, k) for name, model in models.items()}
     scores, gaps = {}, {}
@@ -97,14 +100,18 @@ def compare(data: Dataset, k=10) -> tuple[pd.DataFrame, pd.DataFrame]:
 GRIDS = {
     "itemknn": (ItemKNN, {"neighbours": [50, 100, 200], "shrink": [0.0, 10.0, 50.0]}),
     "als": (ALS, {"factors": [32, 64], "reg": [10.0, 50.0, 100.0], "alpha": [2.0, 10.0, 20.0]}),
+    "hybrid": (Hybrid, {"weight": [0.0, 0.1, 0.2, 0.3, 0.5]}),
 }
 
 
 def tune(data: Dataset, name: str, k=10) -> pd.DataFrame:
     """Try settings on a validation split cut from train. Test data stays unused."""
-    train, _ = split_by_time(data.ratings)
-    experiment = Experiment(data, *split_by_time(train))
+    train, test = split_by_time(data.ratings)
+    fitting, validation = split_by_time(train)
+    experiment = Experiment(data, fitting, validation)
     cls, grid = GRIDS[name]
+    if cls is Hybrid:
+        cls = partial(Hybrid, movie_text(data, held_out=pd.concat([validation, test])))
     rows = []
     for values in itertools.product(*grid.values()):
         params = dict(zip(grid, values))

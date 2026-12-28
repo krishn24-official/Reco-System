@@ -119,6 +119,38 @@ class ALS:
         return unit @ unit[item]
 
 
+class Hybrid:
+    """ALS blended with the content model, so movies nobody liked still count.
+
+    `weight` is the content share: 0 is pure ALS, 1 is pure content.
+    """
+
+    def __init__(self, texts, weight=0.2):
+        self.als = ALS()
+        self.content = ContentBased(texts)
+        self.weight = weight
+
+    def fit(self, likes):
+        self.als.fit(likes)
+        self.content.fit(likes)
+        return self
+
+    def score(self, history):
+        return self._blend(self.als.score(history), self.content.score(history))
+
+    def similar(self, item):
+        return self._blend(self.als.similar(item)[None, :], self.content.similar(item)[None, :])[0]
+
+    def _blend(self, als, content):
+        return (1 - self.weight) * self._scale(als) + self.weight * self._scale(content)
+
+    @staticmethod
+    def _scale(scores):
+        """Give each row a spread of 1, so that neither model dominates by its units."""
+        spread = scores.std(axis=1, keepdims=True)
+        return scores / np.where(spread > 0, spread, 1)
+
+
 def top_n(scores, exclude, n):
     """Indices of the n best movies per row, skipping those in `exclude`."""
     scores = scores.astype(np.float64, copy=True)
