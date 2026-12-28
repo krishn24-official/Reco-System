@@ -65,11 +65,17 @@ def load() -> Dataset:
 
 
 def split_by_time(ratings: pd.DataFrame, test_fraction: float = 0.2):
-    """Hold out each user's most recent ratings, so we predict later from earlier."""
+    """Hold out each user's most recent ratings, so we predict later from earlier.
+
+    Ratings sharing a timestamp have no known order, so a tie at the cutoff is
+    held out whole. Some users therefore have more than `test_fraction` held out.
+    """
     ordered = ratings.sort_values(["user", "timestamp", "item"])
     position = ordered.groupby("user").cumcount()
     size = ordered.groupby("user")["item"].transform("size")
-    is_test = position >= np.ceil(size * (1 - test_fraction))
+    held_out = position >= np.ceil(size * (1 - test_fraction))
+    cutoff = ordered["timestamp"].where(held_out).groupby(ordered["user"]).transform("min")
+    is_test = ordered["timestamp"] >= cutoff  # false when nothing is held out (NaN)
     return ordered[~is_test], ordered[is_test]
 
 

@@ -10,7 +10,7 @@ from .models import ALS, ContentBased, ItemKNN, Popularity, top_n
 
 
 def ranking_metrics(ranked, relevant, k):
-    """Mean recall@k and NDCG@k over users with at least one relevant movie.
+    """Recall@k and NDCG@k for each user with at least one relevant movie.
 
     Recall is divided by min(k, number relevant), so 1.0 is always reachable.
     """
@@ -23,7 +23,17 @@ def ranking_metrics(ranked, relevant, k):
         possible = min(k, len(truth))
         recalls.append(hits.sum() / possible)
         ndcgs.append((hits * discounts[: len(hits)]).sum() / discounts[:possible].sum())
-    return float(np.mean(recalls)), float(np.mean(ndcgs)), len(recalls)
+    return np.array(recalls), np.array(ndcgs)
+
+
+def bootstrap_interval(values, samples=10_000, seed=0):
+    """95% interval for the mean, from resampling users with replacement.
+
+    Covers the luck of which users were tested, not of how the model was trained.
+    """
+    picks = np.random.default_rng(seed).integers(0, len(values), (samples, len(values)))
+    low, high = np.percentile(values[picks].mean(axis=1), [2.5, 97.5])
+    return float(low), float(high)
 
 
 class Experiment:
@@ -37,14 +47,28 @@ class Experiment:
         truth = liked(test).groupby("user")["item"].agg(set)
         self.relevant = [truth.get(u, set()) for u in range(data.n_users)]
 
-    def run(self, model, k=10):
+    def per_user(self, model, k=10):
+        """Recall and NDCG per test user (same order for every model), and coverage."""
         ranked = top_n(model.fit(self.likes).score(self.likes), self.seen, k)
-        recall, ndcg, users = ranking_metrics(ranked, self.relevant, k)
-        coverage = len(np.unique(ranked)) / self.n_items
-        return {f"Recall@{k}": recall, f"NDCG@{k}": ndcg, "Coverage": coverage, "Users": users}
+        recalls, ndcgs = ranking_metrics(ranked, self.relevant, k)
+        return recalls, ndcgs, len(np.unique(ranked)) / self.n_items
+
+    def run(self, model, k=10):
+        recalls, ndcgs, coverage = self.per_user(model, k)
+        return {
+            f"Recall@{k}": recalls.mean(),
+            f"NDCG@{k}": ndcgs.mean(),
+            "Coverage": coverage,
+            "Users": len(recalls),
+        }
 
 
-def compare(data: Dataset, k=10) -> pd.DataFrame:
+def compare(data: Dataset, k=10) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Scores with 95% intervals, and how far ALS is ahead of each other model.
+
+    Gaps are measured user by user. That is far more sensitive than checking
+    whether two models' own intervals overlap.
+    """
     train, test = split_by_time(data.ratings)
     experiment = Experiment(data, train, test)
     models = {
@@ -53,7 +77,21 @@ def compare(data: Dataset, k=10) -> pd.DataFrame:
         "Item-item CF": ItemKNN(),
         "ALS": ALS(),
     }
-    return pd.DataFrame({name: experiment.run(m, k) for name, m in models.items()}).T
+    results = {name: experiment.per_user(model, k) for name, model in models.items()}
+    scores, gaps = {}, {}
+    for name, (recalls, ndcgs, coverage) in results.items():
+        scores[name], gap = {}, {}
+        for metric, values, best in (
+            (f"Recall@{k}", recalls, results["ALS"][0]),
+            (f"NDCG@{k}", ndcgs, results["ALS"][1]),
+        ):
+            for row, sample in ((scores[name], values), (gap, best - values)):
+                row[metric] = sample.mean()
+                row[f"{metric} low"], row[f"{metric} high"] = bootstrap_interval(sample)
+        scores[name] |= {"Coverage": coverage, "Users": len(recalls)}
+        if name != "ALS":
+            gaps[f"ALS - {name}"] = gap
+    return pd.DataFrame(scores).T, pd.DataFrame(gaps).T
 
 
 GRIDS = {

@@ -3,8 +3,8 @@ import pandas as pd
 import pytest
 from scipy import sparse
 
-from reco.data import split_by_time
-from reco.evaluate import ranking_metrics
+from reco.data import Dataset, movie_text, split_by_time
+from reco.evaluate import bootstrap_interval, ranking_metrics
 from reco.models import ALS, ContentBased, ItemKNN, top_n
 
 # Users 0-4 like movies 0-2; users 5-9 like movies 3-5.
@@ -20,11 +20,40 @@ def test_split_holds_out_each_users_latest_ratings():
     assert dict(zip(test["user"], test["item"])) == {0: 0, 1: 4}
 
 
+def test_split_never_separates_ratings_with_the_same_timestamp():
+    # The 80% cutoff falls between user 0's two ratings at time 4.
+    ratings = pd.DataFrame(
+        {"user": [0] * 5 + [1], "item": [0, 1, 2, 3, 4, 0], "timestamp": [1, 2, 3, 4, 4, 9]}
+    )
+    train, test = split_by_time(ratings)
+    assert test["item"].tolist() == [3, 4]
+    assert len(train) == 4  # user 1's only rating stays in train
+
+
+def test_movie_text_drops_only_the_tags_users_wrote_on_their_held_out_movies():
+    data = Dataset(
+        movies=pd.DataFrame({"title": ["A (1999)", "B (2001)"], "genres": ["Sci-Fi|Drama", "Comedy"]}),
+        ratings=pd.DataFrame(),
+        tags=pd.DataFrame({"user": [0, 1, 0], "item": [0, 0, 1], "tag": ["leak", "public", "kept"]}),
+        n_users=2,
+    )
+    held_out = pd.DataFrame({"user": [0], "item": [0]})
+    first, second = (set(text.split()) for text in movie_text(data, held_out))
+    assert first == {"SciFi", "Drama", "decade1990s", "public"}
+    assert second == {"Comedy", "decade2000s", "kept"}
+    assert "leak" in movie_text(data)[0]
+
+
+def test_bootstrap_interval_matches_the_normal_approximation():
+    values = np.array([0.0, 1.0] * 200)  # mean 0.5, standard error 0.025
+    assert bootstrap_interval(values) == pytest.approx((0.451, 0.549), abs=0.006)
+
+
 def test_metrics_match_hand_calculation():
-    recall, ndcg, users = ranking_metrics([[7, 1, 8], [1, 2, 3]], [{1, 2}, set()], k=3)
-    assert users == 1  # the user with nothing to predict is skipped
-    assert recall == pytest.approx(0.5)
-    assert ndcg == pytest.approx((1 / np.log2(3)) / (1 + 1 / np.log2(3)))
+    recall, ndcg = ranking_metrics([[7, 1, 8], [1, 2, 3]], [{1, 2}, set()], k=3)
+    assert len(recall) == 1  # the user with nothing to predict is skipped
+    assert recall[0] == pytest.approx(0.5)
+    assert ndcg[0] == pytest.approx((1 / np.log2(3)) / (1 + 1 / np.log2(3)))
 
 
 def test_top_n_skips_seen_movies():

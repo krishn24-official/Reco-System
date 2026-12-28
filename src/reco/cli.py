@@ -91,7 +91,10 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     data = load()
     if args.command == "evaluate":
-        print(compare(data).to_string(float_format="{:.4f}".format))
+        scores, gaps = compare(data)
+        print(scores.astype({"Users": int}).to_string(float_format="{:.4f}".format))
+        print("\nLead of ALS, user by user (low/high: 95% interval; a real gap excludes 0)")
+        print(gaps.to_string(float_format="{:+.4f}".format))
     elif args.command == "tune":
         print(tune(data, args.model).to_string(index=False, float_format="{:.4f}".format))
     else:

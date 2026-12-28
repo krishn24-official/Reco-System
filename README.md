@@ -7,16 +7,17 @@ A movie recommender that compares four approaches on the same held-out data
 
 | Model | Recall@10 | NDCG@10 | Coverage |
 |---|---|---|---|
-| Popularity (baseline) | 0.077 | 0.078 | 0.9% |
+| Popularity (baseline) | 0.079 | 0.081 | 0.9% |
 | Content-based (TF-IDF on genres, decade, tags) | 0.014 | 0.013 | 16.4% |
-| Item-item collaborative filtering | 0.127 | 0.114 | 5.7% |
-| ALS matrix factorization | **0.129** | **0.116** | 5.5% |
+| Item-item collaborative filtering | 0.127 | 0.116 | 5.6% |
+| ALS matrix factorization | **0.136** | **0.123** | 5.5% |
 
 - **Recall@10**: how many of the movies a user later liked appear in the top 10, divided by the most that could fit.
 - **NDCG@10**: the same idea, with more credit for hits near the top.
 - **Coverage**: the share of the catalogue recommended to at least one user.
 
-ALS and item-item CF are too close to call on 591 test users.
+ALS clearly beats popularity and content-based. Its lead over item-item CF is too close to call:
++0.007 NDCG@10, with a 95% interval of -0.001 to +0.015 across 591 test users.
 
 ## Usage
 
@@ -34,11 +35,14 @@ uv run pytest
 
 - A rating of 4 or more counts as a like.
 - Each user's latest 20% of ratings are the test set. Models learn from the rest.
+- Ratings tied at the cutoff time are all held out, since their real order is unknown.
+- Intervals come from resampling test users 10,000 times. Models are compared user by user.
 - Settings were tuned on a validation split cut from the training data, not on the test set.
 - Movies already rated in training are never recommended.
 
 ## Limitations
 
+- The intervals cover which users were tested, not randomness in training or the choice of split.
 - The split is per user, not at one global date, so models can learn from other users' later activity.
 - Offline scores only credit movies the user happened to rate, so good unseen suggestions count as misses.
 - The content model has no plot descriptions, only genres, decade and sparse tags.
