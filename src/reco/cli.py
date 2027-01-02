@@ -31,17 +31,35 @@ def positive_int(text):
     return value
 
 
-def search(data, query):
-    """Movies whose title contains the query, most-rated first.
+def port_number(text):
+    value = int(text)
+    if not 0 <= value <= 65535:
+        raise argparse.ArgumentTypeError("must be between 0 and 65535")
+    return value
 
+
+def search(data, query):
+    """Movies whose title contains the query: exact titles first, then most-rated.
+
+    An exact title may leave out the year and anything else in brackets, so "It"
+    finds "It (2017)" before the many popular titles containing those letters.
     MovieLens writes "Matrix, The (1999)", so "The Matrix (1999)" is searched too.
     """
+    query = query.strip()
+    if not query:
+        return data.movies.index[:0]
     titles = data.movies["title"]
     natural = titles.str.replace(r"^(.*?), (The|An|A)(?= \(|$)", r"\2 \1", regex=True)
     found = [t.str.contains(query, case=False, regex=False) for t in (titles, natural)]
     matches = data.movies.index[found[0] | found[1]]
     counts = data.ratings["item"].value_counts().reindex(matches, fill_value=0)
-    return counts.sort_values(ascending=False, kind="stable").index
+    ranked = counts.sort_values(ascending=False, kind="stable").index
+    exact = np.zeros(len(titles), dtype=bool)
+    for t in (titles, natural):
+        for form in (t, t.str.replace(r" \(.*$", "", regex=True)):
+            exact |= (form.str.lower() == query.lower()).to_numpy()
+    first = exact[ranked]
+    return ranked[first].append(ranked[~first])
 
 
 def find(data, query):
@@ -93,7 +111,7 @@ def main():
     recommend.add_argument("titles", nargs="+")
     recommend.add_argument("--model", choices=MODELS, default="als")
     serving = commands.add_parser("serve", help="open the web demo on this computer")
-    serving.add_argument("--port", type=int, default=8000)
+    serving.add_argument("--port", type=port_number, default=8000)
     for sub in (similar, recommend):
         sub.add_argument("-n", type=positive_int, default=10)
     args = parser.parse_args()
